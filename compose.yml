@@ -1,0 +1,37 @@
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:2.5.11
+    container_name: uptime-kuma
+    ports:
+      - "127.0.0.1:3001:3001"
+    volumes:
+      - kuma-data:/app/data
+    restart: unless-stopped
+    networks:
+      - monitorizacion
+
+  web:
+    image: nginx:stable-alpine
+    container_name: web
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ./web:/usr/share/nginx/html:ro
+    restart: "no"
+    networks:
+      - monitorizacion
+
+  mailpit:
+    image: ghcr.io/axllent/mailpit:v1.33.1
+    container_name: mailpit
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks:
+      - monitorizacion
+
+volumes:
+  kuma-data:
+
+networks:
+  monitorizacion:
+    driver: bridge
