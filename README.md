@@ -2,6 +2,8 @@
 
 Práctica de 2.º ASIR. Montaje de un pequeño centro de monitorización para la empresa ficticia **CloudServices S.L.** con Uptime Kuma, supervisando servicios internos (NGINX y Mailpit en Docker) y servicios externos (DNS, example.com y Wikipedia).
 
+En la segunda parte (apartado 8) se amplía con tres servicios de datos: MinIO, MongoDB y PostgreSQL.
+
 Entorno: WSL (Ubuntu) con Docker 29.9.2 y Docker Compose v5.6.1.
 
 ## Estructura
@@ -9,6 +11,7 @@ Entorno: WSL (Ubuntu) con Docker 29.9.2 y Docker Compose v5.6.1.
 ```
 uptime-kuma-monitorizacion/
 ├── compose.yml
+├── .env.example     # plantilla de credenciales (el .env real no se sube)
 ├── web/
 │   ├── index.html   # portal corporativo
 │   └── salud.html   # página con la palabra clave SERVICIO_OK
@@ -116,6 +119,116 @@ Todos los monitores de nuevo operativos y sin mantenimientos activos.
 ![Servicios restaurados](capturas/10-servicios-restaurados.png)
 
 Para parar sin perder la configuración: `docker compose down` (el volumen `kuma-data` se conserva). Para volver a arrancar: `docker compose up -d`.
+
+## 8. Ampliación: Data Services
+
+Con el centro de monitorización ya montado, CloudServices necesita tres servicios de datos más:
+
+- **MinIO**: almacenamiento de objetos (compatible con S3).
+- **MongoDB**: base de datos documental (NoSQL).
+- **PostgreSQL**: base de datos relacional.
+
+Los tres van en la misma red `monitorizacion`, así que Kuma los alcanza por su nombre, igual que a `web` y `mailpit`.
+
+### 8.1 Cambios en el compose.yml
+
+| Servicio | Imagen | Volumen | Puerto publicado |
+|---|---|---|---|
+| postgres | postgres:17 | `postgres-data` | Ninguno |
+| mongodb | mongo:8 | `mongo-data` | Ninguno |
+| minio | pgsty/minio:latest | `minio-data` | 9001 (consola web, solo 127.0.0.1) |
+
+Algunas decisiones:
+
+- **Credenciales en `.env`.** El `compose.yml` solo tiene variables (`${POSTGRES_PASSWORD}`, etc.). Las contraseñas reales están en un `.env` que no se sube; en el repo dejo `.env.example` con valores de ejemplo.
+- **Sin puertos de más.** PostgreSQL y MongoDB no publican ningún puerto: yo entro con `docker compose exec` y Kuma llega por la red interna. De MinIO solo publico la consola (9001); la API (9000) se queda dentro de la red.
+- **Imagen de MinIO.** La imagen oficial `minio/minio` dejó de publicarse en Docker Hub en octubre de 2025, así que uso `pgsty/minio`, una compilación del mismo código que trae la consola y el cliente `mc`.
+- **`postgres:17` fijo.** A partir de la 18 cambia la ruta donde guarda los datos y el volumen montado en `/var/lib/postgresql/data` dejaría de servir.
+
+Un detalle que vi al volver a arrancar el equipo: solo se levantó Uptime Kuma, porque es el único con `restart: unless-stopped`. `web` y `mailpit` aparecían caídos en el panel hasta el siguiente `docker compose up -d`.
+
+```bash
+docker compose up -d
+docker compose ps
+```
+
+![Seis contenedores funcionando](capturas/11-docker-compose-ps.png)
+
+### 8.2 Comprobaciones
+
+**MinIO.** Desde la consola (`http://localhost:9001`) creé el bucket `evidencias` y subí `prueba.txt`.
+
+![Bucket con el archivo](capturas/12-minio-bucket-archivo.png)
+
+**MongoDB y PostgreSQL**, desde la terminal:
+
+```bash
+docker compose exec mongodb sh -c 'mongosh -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --quiet --eval "db.runCommand({ ping: 1 })"'
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "SELECT 1;"'
+```
+
+MongoDB responde `{ ok: 1 }` y PostgreSQL devuelve una fila con el valor `1`. Las variables van entre comillas simples para que se lean dentro del contenedor y la contraseña no quede en el historial.
+
+![MongoDB y PostgreSQL](capturas/12a-mongodb-postgres.png)
+
+### 8.3 Monitores
+
+| Monitor | Tipo | Destino | Intervalo |
+|---|---|---|---|
+| MinIO | HTTP(s) | `http://minio:9000/minio/health/live` | 30 s |
+| MongoDB | MongoDB | `mongodb://mongoadmin:***@mongodb:27017/?authSource=admin`, comando `{ "ping": 1 }` | 30 s |
+| PostgreSQL | PostgreSQL | `postgres://pgadmin:***@postgres:5432/cloudservices`, consulta `SELECT 1` | 30 s |
+
+Para MinIO uso su endpoint de salud en vez de un monitor TCP: así compruebo que la API responde y no solo que el puerto está abierto. Los monitores de MongoDB y PostgreSQL inician sesión y lanzan una consulta, que es lo mismo que hice a mano en el apartado anterior.
+
+Los tres llevan la etiqueta nueva **Data Services** (verde) y están en un grupo con el mismo nombre en la página de estado `cloudservices`.
+
+![Panel filtrado por Data Services](capturas/13-panel-data-services.png)
+![Grupo Data Services en la página de estado](capturas/13a-pagina-estado-data-services.png)
+
+### 8.4 Alertas con ntfy
+
+Para el segundo canal de avisos elegí ntfy porque no hace falta crear cuenta ni bot. Notificación «Alertas Data Services (ntfy)»: servidor `https://ntfy.sh`, un tema propio y prioridad 5. Va asociada al monitor *PostgreSQL*. Los mensajes se pueden seguir desde la web de ntfy o desde la app del móvil, suscribiéndose al mismo tema.
+
+Primero el mensaje de prueba:
+
+![Mensaje de prueba en ntfy](capturas/14a-ntfy-prueba.png)
+
+### 8.5 Caída controlada y recuperación
+
+Paré PostgreSQL a propósito:
+
+```bash
+docker compose stop postgres
+```
+
+Kuma lo marcó como **Caído** en el siguiente chequeo (`connect EHOSTUNREACH 172.19.0.5:5432`) y llegó el aviso a ntfy a las 11:45.
+
+![PostgreSQL caído](capturas/14b-postgres-caido.png)
+
+Lo volví a arrancar con `docker compose start postgres`, comprobé otra vez `SELECT 1` y el monitor volvió a **Funcional**, con su aviso de recuperación a las 11:46.
+
+![PostgreSQL recuperado](capturas/14c-postgres-recuperado.png)
+![Avisos de caída y recuperación en ntfy](capturas/14-ntfy-caida-recuperacion.png)
+
+Usé `stop` y no `kill` para que fuera una parada limpia. Y como lo paré yo, `restart: unless-stopped` no lo vuelve a levantar por su cuenta.
+
+### 8.6 Persistencia de MinIO
+
+```bash
+docker compose up -d --force-recreate minio
+docker compose exec minio sh -c 'mc alias set local http://localhost:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" && mc ls local/evidencias'
+```
+
+`--force-recreate` borra el contenedor y crea uno nuevo, pero no toca el volumen `minio-data`. En la consola se ve que el servidor llevaba menos de un minuto encendido y seguía habiendo 1 bucket y 1 objeto. `prueba.txt` sigue ahí con su hora de subida original (11:43). Lo que sí se pierde es la configuración de `mc` (el alias), porque vivía dentro del contenedor viejo; por eso hay que volver a hacer `mc alias set`.
+
+![MinIO recién recreado](capturas/15a-minio-recreado.png)
+![El archivo sigue en el bucket](capturas/15-minio-persistencia.png)
+![Comprobación desde la terminal](capturas/15b-minio-terminal.png)
+
+### 8.7 Reto extra (CloudBeaver)
+
+CloudBeaver está añadido al `compose.yml` con el perfil `extra`, así que no arranca con un `docker compose up -d` normal. Esta parte es opcional y no la he completado.
 
 ## Conclusiones
 

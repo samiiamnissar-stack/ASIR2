@@ -29,8 +29,67 @@ services:
     networks:
       - monitorizacion
 
+  # ---------------- DATA SERVICES ----------------
+
+  postgres:
+    image: postgres:17
+    container_name: postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    restart: unless-stopped
+    networks:
+      - monitorizacion
+
+  mongodb:
+    image: mongo:8
+    container_name: mongodb
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
+    volumes:
+      - mongo-data:/data/db
+    restart: unless-stopped
+    networks:
+      - monitorizacion
+
+  minio:
+    image: pgsty/minio:latest
+    container_name: minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio-data:/data
+    ports:
+      - "127.0.0.1:9001:9001"
+    restart: unless-stopped
+    networks:
+      - monitorizacion
+
+  # ---------------- RETO EXTRA (opcional) ----------------
+  cloudbeaver:
+    image: dbeaver/cloudbeaver:latest
+    container_name: cloudbeaver
+    profiles: ["extra"]
+    ports:
+      - "127.0.0.1:8978:8978"
+    volumes:
+      - cloudbeaver-data:/opt/cloudbeaver/workspace
+    restart: unless-stopped
+    networks:
+      - monitorizacion
+
 volumes:
   kuma-data:
+  postgres-data:
+  mongo-data:
+  minio-data:
+  cloudbeaver-data:
 
 networks:
   monitorizacion:
