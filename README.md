@@ -250,7 +250,7 @@ SELECT current_database(), version();
 
 ![CloudBeaver conectado a PostgreSQL](capturas/16-cloudbeaver-postgres.png)
 
-Con MongoDB no se puede. La versión gratis de CloudBeaver (Community) no trae el controlador de MongoDB, por lo que he visto solo está en las versiones de pago. Si buscas "mongo" al crear una conexión no sale nada.
+Con MongoDB no se puede. El enunciado dice que la conexión a MongoDB se haga "si la edición y los controladores disponibles lo permiten", y en este caso no lo permiten: la versión gratis de CloudBeaver (Community) no trae el controlador de MongoDB, por lo que he visto solo está en las versiones de pago. Si buscas "mongo" al crear una conexión no sale nada.
 
 ![Sin controlador de MongoDB](capturas/16b-cloudbeaver-sin-mongodb.png)
 
