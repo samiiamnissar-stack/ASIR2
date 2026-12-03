@@ -206,7 +206,9 @@ Kuma lo marcó como **Caído** en el siguiente chequeo (`connect EHOSTUNREACH 17
 
 ![PostgreSQL caído](capturas/14b-postgres-caido.png)
 
-Lo volví a arrancar con `docker compose start postgres`, comprobé otra vez `SELECT 1` y el monitor volvió a **Funcional**, con su aviso de recuperación a las 11:46.
+Lo volví a arrancar con `docker compose start postgres` dos minutos después (11:44:45 parada, 11:46:45 arranque), comprobé otra vez `SELECT 1` y el monitor volvió a **Funcional**, con su aviso de recuperación a las 11:46.
+
+![Parada y arranque desde la terminal](capturas/14d-postgres-terminal.png)
 
 ![PostgreSQL recuperado](capturas/14c-postgres-recuperado.png)
 ![Avisos de caída y recuperación en ntfy](capturas/14-ntfy-caida-recuperacion.png)
