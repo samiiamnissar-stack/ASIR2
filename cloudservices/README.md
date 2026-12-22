@@ -18,7 +18,7 @@ La hice en Windows con Docker Desktop y PowerShell.
 
 ## Qué hay en cada carpeta
 
-- compose.yaml: todos los servicios
+- compose.yaml: los servicios
 - prometheus: la configuración de Prometheus
 - grafana: la fuente de datos, que se carga sola al arrancar
 - dashboards: los paneles en JSON para importarlos en Grafana
