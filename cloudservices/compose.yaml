@@ -1,0 +1,139 @@
+name: cloudservices-observability
+services:
+  nginx:
+    image: nginx:1.31.11-alpine
+    ports:
+      - "127.0.0.1:${NGINX_PORT:-8080}:80"
+    volumes:
+      - ./nginx/index.html:/usr/share/nginx/html/index.html:ro
+    restart: unless-stopped
+
+  mailpit:
+    image: axllent/mailpit:v1.27.4
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+    environment:
+      MP_DATABASE: /data/mailpit.db
+    volumes:
+      - mailpit_data:/data
+    restart: unless-stopped
+
+  rustfs:
+    image: rustfs/rustfs:1.0.6-glibc
+    command: ["/data"]
+    ports:
+      - "127.0.0.1:${RUSTFS_API_PORT:-9000}:9000"
+      - "127.0.0.1:${RUSTFS_CONSOLE_PORT:-9001}:9001"
+    environment:
+      RUSTFS_ACCESS_KEY: ${RUSTFS_ACCESS_KEY:?Configura .env}
+      RUSTFS_SECRET_KEY: ${RUSTFS_SECRET_KEY:?Configura .env}
+      RUSTFS_ADDRESS: ':9000'
+      RUSTFS_CONSOLE_ADDRESS: ':9001'
+      RUSTFS_CONSOLE_ENABLE: 'true'
+    volumes:
+      - rustfs_data:/data
+    restart: unless-stopped
+
+  mongodb:
+    image: mongo:8.3.9-noble
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER:?Configura .env}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:?Configura .env}
+    volumes:
+      - mongo_data:/data/db
+      - mongo_config:/data/configdb
+    healthcheck:
+      test: ["CMD-SHELL", 'mongosh --quiet --host 127.0.0.1 --username "$$MONGO_INITDB_ROOT_USERNAME" --password "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.adminCommand({ping:1}).ok" | grep -qx 1']
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+
+  postgresql:
+    image: postgres:17.12-alpine3.24
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Configura .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configura .env}
+      POSTGRES_DB: ${POSTGRES_DB:-cloudservices}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  uptime-kuma:
+    image: louislam/uptime-kuma:2.5.13
+    ports:
+      - "127.0.0.1:${KUMA_PORT:-3001}:3001"
+    volumes:
+      - kuma_data:/app/data
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v3.13.7
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    secrets:
+      - kuma_api_key
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:13.3.2
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning/datasources/prometheus.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
+    restart: unless-stopped
+
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    pid: host
+    command:
+      - "--collector.disable-defaults"
+      - "--collector.cpu"
+      - "--collector.meminfo"
+      - "--collector.stat"
+      - "--collector.loadavg"
+      # Extra 1: quitar la almohadilla de estas cuatro líneas
+      - "--collector.uname"
+      - "--collector.diskstats"
+      - "--collector.netdev"
+      - "--collector.vmstat"
+    restart: unless-stopped
+
+  # Extra 4
+  blackbox-exporter:
+    image: prom/blackbox-exporter:v0.30.0
+    volumes:
+      - ./blackbox/blackbox.yml:/etc/blackbox_exporter/config.yml:ro
+    command:
+      - "--config.file=/etc/blackbox_exporter/config.yml"
+    restart: unless-stopped
+
+volumes:
+  mailpit_data:
+  rustfs_data:
+  mongo_data:
+  mongo_config:
+  postgres_data:
+  kuma_data:
+  prometheus_data:
+  grafana_data:
+
+secrets:
+  kuma_api_key:
+    file: ./secrets/kuma_api_key.txt
+
+# Todos los servicios nuevos se conectarán automáticamente a esta red.
+networks:
+  default:
+    driver: bridge
