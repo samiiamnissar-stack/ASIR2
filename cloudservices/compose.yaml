@@ -103,7 +103,7 @@ services:
       - "--collector.meminfo"
       - "--collector.stat"
       - "--collector.loadavg"
-      # Extra 1: quitar la almohadilla de estas cuatro líneas
+      # Extra 1: recolectores para el dashboard 1860
       - "--collector.uname"
       - "--collector.diskstats"
       - "--collector.netdev"
